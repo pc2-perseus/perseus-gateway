@@ -1,0 +1,7 @@
+dn: ou=people,dc=ldapmock,dc=local
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=ldapmock,dc=local
+objectClass: organizationalUnit
+ou: groups

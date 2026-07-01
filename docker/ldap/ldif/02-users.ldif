@@ -1,0 +1,37 @@
+dn: uid=m.mustermann,ou=people,dc=ldapmock,dc=local
+objectClass: inetOrgPerson
+objectClass: organizationalPerson
+objectClass: person
+objectClass: top
+uid: m.mustermann
+cn: Max Mustermann
+sn: Mustermann
+givenName: Max
+displayName: Max Mustermann
+mail: m.mustermann@example.com
+userPassword: test
+
+dn: uid=e.musterfrau,ou=people,dc=ldapmock,dc=local
+objectClass: inetOrgPerson
+objectClass: organizationalPerson
+objectClass: person
+objectClass: top
+uid: e.musterfrau
+cn: Erika Musterfrau
+sn: Musterfrau
+givenName: Erika
+displayName: Erika Musterfrau
+mail: e.musterfrau@example.com
+userPassword: test
+
+dn: uid=testuser.noemail,ou=people,dc=ldapmock,dc=local
+objectClass: inetOrgPerson
+objectClass: organizationalPerson
+objectClass: person
+objectClass: top
+uid: testuser.noemail
+cn: Test NoEmail
+sn: NoEmail
+givenName: Test
+displayName: Test NoEmail
+userPassword: test1234

@@ -1,0 +1,117 @@
+---
+# ============================================================
+# PERSEUS Gateway – Local Development Environment
+# FOR LOCAL DEVELOPMENT ONLY. NOT for production use.
+#
+# Credentials are hardcoded test values. Do not expose these
+# services to a network outside your machine.
+#
+# Keycloak uses an in-process H2 database (KC_DB=dev-file).
+# ALL Keycloak data is lost when the container is removed.
+# This is intentional: the realm is re-imported on every start.
+#
+# Usage:
+#   cp .env.example .env          # once, adjust ports if needed
+#   docker compose up
+# ============================================================
+
+services:
+  # ---- OpenLDAP --------------------------------------------
+  openldap:
+    image: osixia/openldap:latest
+    # --copy-service is required when mounting custom LDIF files via volumes
+    command: --copy-service
+    environment:
+      # ldapmock.local → dc=ldapmock,dc=local
+      LDAP_DOMAIN: ${LDAP_DOMAIN:-ldapmock.local}
+      LDAP_ORGANISATION: "LDAP Mock"
+      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:-adminpassword}
+      LDAP_TLS: "false"
+    volumes:
+      - ./ldap/ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom:ro
+    ports:
+      - "${LDAP_PORT:-1389}:389"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "ldapsearch",
+          "-x",
+          "-H",
+          "ldap://localhost:389",
+          "-b",
+          "dc=ldapmock,dc=local",
+          "-D",
+          "cn=admin,dc=ldapmock,dc=local",
+          "-w",
+          "${LDAP_ADMIN_PASSWORD:-adminpassword}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ---- Mock OAuth2 / OIDC server ---------------------------
+  # Simulates GitHub (issuer: /github) and ORCID (issuer: /orcid).
+  #
+  # Browser-facing URLs use localhost:${MOCK_OAUTH2_PORT} (default 8888).
+  # Keycloak back-channel calls use mock-oauth2:8080 (Docker network).
+  # The SERVER_NAME env var controls the host:port embedded in the OIDC
+  # discovery document. For back-channel calls to work, SERVER_NAME must
+  # match the hostname Keycloak uses, so we set it to mock-oauth2:8080.
+  # The authorization_url in the realm import uses localhost to allow
+  # browser redirects; token/JWKS URLs use the Docker network name.
+  mock-oauth2:
+    image: ghcr.io/navikt/mock-oauth2-server:latest
+    environment:
+      SERVER_NAME: "mock-oauth2:8080"
+      JSON_CONFIG_PATH: /config/config.json
+    volumes:
+      - ./mock-oauth2/config.json:/config/config.json:ro
+    ports:
+      - "${MOCK_OAUTH2_PORT:-8888}:8080"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -qO- http://localhost:8080/github/.well-known/openid-configuration || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ---- Keycloak --------------------------------------------
+  # Configured with the PERSEUS realm via realm-import on first start.
+  # Data is stored in a dev-file H2 database and is NOT persistent:
+  # removing the container resets all data. The realm is re-imported
+  # automatically from realm-export.json on every fresh container start.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3
+    command: start-dev --import-realm --health-enabled=true
+    environment:
+      KC_DB: dev-file
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_PORT: "8080"
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      - ./kc_template/login:/opt/keycloak/themes/andromeda/login:ro
+    ports:
+      - "${KEYCLOAK_PORT:-8080}:8080"
+    depends_on:
+      openldap:
+        condition: service_healthy
+      mock-oauth2:
+        condition: service_healthy
+    healthcheck:
+      # https://www.keycloak.org/observability/health#_healthcheck
+      test:
+        [
+          "CMD-SHELL",
+          "{ printf 'HEAD /health/ready HTTP/1.0\r\n\r\n' >&0; grep 'HTTP/1.0 200'; } 0<>/dev/tcp/localhost/9000",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3

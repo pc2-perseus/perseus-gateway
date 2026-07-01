@@ -1,0 +1,58 @@
+{
+  "interactiveLogin": true,
+  "httpServer": "NettyWrapper",
+  "tokenCallbacks": [
+    {
+      "issuerId": "github",
+      "tokenExpiry": 120,
+      "requestMappings": [
+        {
+          "requestParam": "username",
+          "match": "github-user1",
+          "claims": {
+            "sub": "github-user1",
+            "login": "github-user1",
+            "name": "GitHub Test User 1",
+            "email": "github-user1@example.com"
+          }
+        },
+        {
+          "requestParam": "username",
+          "match": "github-user2",
+          "claims": {
+            "sub": "github-user2",
+            "login": "github-user2",
+            "name": "GitHub Test User 2",
+            "email": "github-user2@example.com"
+          }
+        }
+      ]
+    },
+    {
+      "issuerId": "orcid",
+      "tokenExpiry": 120,
+      "requestMappings": [
+        {
+          "requestParam": "username",
+          "match": "orcid-user1",
+          "claims": {
+            "sub": "0000-0000-0000-0001",
+            "name": "ORCID Test User 1",
+            "email": "orcid-user1@example.com",
+            "orcid": "0000-0000-0000-0001"
+          }
+        },
+        {
+          "requestParam": "username",
+          "match": "orcid-user2",
+          "claims": {
+            "sub": "0000-0000-0000-0002",
+            "name": "ORCID Test User 2",
+            "email": "orcid-user2@example.com",
+            "orcid": "0000-0000-0000-0002"
+          }
+        }
+      ]
+    }
+  ]
+}

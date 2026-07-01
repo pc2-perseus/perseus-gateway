@@ -1,0 +1,77 @@
+{
+  "endpoints": [
+    {
+      "path": "country",
+      "methods": [
+        "GET"
+      ],
+      "require_login": true
+    },
+    {
+      "path": "service/UserPortal/user",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "require_login": true
+    },
+    {
+      "path": "service/AffiliationManager/all",
+      "methods": [
+        "GET"
+      ],
+      "require_login": true
+    },
+    {
+      "path": "service/ResourceManager/all",
+      "methods": [
+        "GET"
+      ],
+      "require_login": true
+    },
+    {
+      "path": "service/Andromeda/config",
+      "methods": [
+        "GET"
+      ],
+      "require_login": false
+    },
+    {
+      "path": "service/Andromeda/*",
+      "methods": [
+        "GET",
+        "POST",
+        "DELETE"
+      ],
+      "require_login": true
+    },
+    {
+      "path": "service/PersonCreate/create",
+      "methods": [
+        "POST"
+      ],
+      "require_login": true
+    },
+    {
+      "path": "service/PriorityManager/all",
+      "methods": [
+        "GET"
+      ],
+      "require_login": true
+    },
+    {
+      "path": "/service/SystemStatus/services",
+      "methods":[
+        "GET"
+      ],
+      "require_login": false
+    },
+    {
+      "path": "/service/SystemStatus/entries",
+      "methods":[
+        "GET"
+      ],
+      "require_login": false
+    }
+  ]
+}

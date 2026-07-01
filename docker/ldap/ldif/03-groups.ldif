@@ -1,0 +1,8 @@
+dn: cn=perseus-users,ou=groups,dc=ldapmock,dc=local
+objectClass: posixGroup
+objectClass: top
+cn: perseus-users
+gidNumber: 1000
+memberUid: m.mustermann
+memberUid: e.musterfrau
+memberUid: testuser.noemail

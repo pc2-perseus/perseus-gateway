@@ -1,0 +1,14 @@
+[
+        {
+            "identifier": "github",
+            "display_name": "GitHub"
+        },
+        {
+            "identifier": "dfn-aai",
+            "display_name": "dfn-aai"
+        },
+        {
+            "identifier": "ldap",
+            "display_name": "LDAP"
+        }
+]
