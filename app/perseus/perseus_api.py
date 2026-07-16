@@ -1,5 +1,5 @@
-from typing import Optional
 import logging
+from typing import Optional
 
 from app.perseus import perseus_client
 
@@ -45,7 +45,12 @@ async def _search_person_by_field(field: str, value: str) -> Optional[dict]:
         return None
 
     for item in search_resp.data["persons"] or []:
-        if item.get(field, "").lower() == value.lower():
+        item_value = item.get(field)
+
+        if item_value is None:
+            continue
+
+        if item_value.lower() == value.lower():
             return item
 
     return None

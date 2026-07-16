@@ -61,17 +61,24 @@
     },
     {
       "path": "/service/SystemStatus/services",
-      "methods":[
+      "methods": [
         "GET"
       ],
       "require_login": false
     },
     {
       "path": "/service/SystemStatus/entries",
-      "methods":[
+      "methods": [
         "GET"
       ],
       "require_login": false
+    },
+    {
+      "path": "/service/FrontendConfigurationManager/config",
+      "methods": [
+        "GET"
+      ],
+      "require_login": true
     }
   ]
 }
