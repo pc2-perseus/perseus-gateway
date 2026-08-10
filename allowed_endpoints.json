@@ -37,6 +37,16 @@
       "require_login": false
     },
     {
+      "path": "service/Andromeda/system-status/services",
+      "methods": ["GET"],
+      "require_login": false
+    },
+    {
+      "path": "service/Andromeda/system-status/entries",
+      "methods": ["GET"],
+      "require_login": false
+    },
+    {
       "path": "service/Andromeda/*",
       "methods": [
         "GET",
@@ -58,20 +68,6 @@
         "GET"
       ],
       "require_login": true
-    },
-    {
-      "path": "/service/SystemStatus/services",
-      "methods": [
-        "GET"
-      ],
-      "require_login": false
-    },
-    {
-      "path": "/service/SystemStatus/entries",
-      "methods": [
-        "GET"
-      ],
-      "require_login": false
     },
     {
       "path": "/service/FrontendConfigurationManager/config",

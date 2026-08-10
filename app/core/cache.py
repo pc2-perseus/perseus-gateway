@@ -23,7 +23,7 @@ def request_user_key_builder(
             user_identifier,
             request.method.lower(),
             request.url.path,
-            repr(sorted(request.query_params.items())),
+            repr(sorted(request.query_params.multi_items())),
         ]
     )
 

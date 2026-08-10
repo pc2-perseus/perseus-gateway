@@ -127,7 +127,7 @@ async def _perseus_proxy_impl(perseus_path: str, request: Request) -> dict | str
         logging.info(f"Cleared {cleared_cache_items} cache items")
     elif request.method == "GET":
         # for GET requests, get the query parameters
-        request_data = dict(request.query_params)
+        request_data = list(request.query_params.multi_items())
 
     perseus_response = await perseus.call_perseus_api(
         path=perseus_path,
