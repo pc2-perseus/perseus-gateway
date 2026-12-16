@@ -136,7 +136,7 @@ async def unlink_keycloak_identity(
     return False
 
 
-async def get_keycloak_idp_instances(access_token: str) -> dict[str, str]:
+async def get_keycloak_idp_instances(access_token: str) -> list[dict[str, Any]]:
     async with httpx.AsyncClient() as client:
         idp_url = (
             f"{settings.keycloak_url}/admin/realms/{settings.keycloak_realm}"
@@ -150,9 +150,126 @@ async def get_keycloak_idp_instances(access_token: str) -> dict[str, str]:
         return idp_response.json()
 
 
+async def get_keycloak_user(keycloak_user_id: str, access_token: str) -> dict[str, Any]:
+    async with httpx.AsyncClient() as client:
+        user_url = (
+            f"{settings.keycloak_url}/admin/realms/{settings.keycloak_realm}"
+            f"/users/{quote(keycloak_user_id, safe='')}"
+        )
+        try:
+            response = await client.get(
+                user_url,
+                headers={"Authorization": f"Bearer {access_token}"},
+                timeout=5.0,
+            )
+        except (ConnectError, TimeoutException) as exc:
+            logger.error("Keycloak unavailable during user lookup: %s", exc)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authentication service unavailable. Please try again later.",
+            )
+
+    if response.status_code == status.HTTP_404_NOT_FOUND:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Keycloak user not found.",
+        )
+    if response.status_code >= 400:
+        logger.error("Keycloak user lookup failed with status %s", response.status_code)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to retrieve Keycloak user.",
+        )
+
+    try:
+        user = response.json()
+    except ValueError:
+        user = None
+    if not isinstance(user, dict):
+        logger.error("Keycloak user response was not a JSON object")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Invalid Keycloak user response.",
+        )
+    return user
+
+
+async def find_keycloak_user_by_username(
+    username: str, access_token: str
+) -> dict[str, Any] | None:
+    async with httpx.AsyncClient() as client:
+        response = await client.get(
+            f"{settings.keycloak_url}/admin/realms/{settings.keycloak_realm}/users",
+            params={"username": username, "exact": "true"},
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=5.0,
+        )
+    if response.status_code == 404:
+        return None
+    if response.status_code >= 400:
+        raise HTTPException(status_code=502, detail="Keycloak user lookup failed.")
+    users = response.json()
+    return users[0] if isinstance(users, list) and users else None
+
+
+async def _keycloak_admin_request(
+    method: str, path: str, access_token: str, **kwargs: Any
+) -> httpx.Response:
+    async with httpx.AsyncClient() as client:
+        response = await client.request(
+            method,
+            f"{settings.keycloak_url}/admin/realms/{settings.keycloak_realm}{path}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=5.0,
+            **kwargs,
+        )
+    if response.status_code >= 400:
+        raise HTTPException(
+            status_code=response.status_code, detail="Keycloak admin request failed."
+        )
+    return response
+
+
+async def list_keycloak_federated_identities(
+    user_id: str, access_token: str
+) -> list[dict[str, Any]]:
+    response = await _keycloak_admin_request(
+        "GET", f"/users/{quote(user_id, safe='')}/federated-identity", access_token
+    )
+    result = response.json()
+    return result if isinstance(result, list) else []
+
+
+async def delete_keycloak_federated_identity(
+    user_id: str, alias: str, access_token: str
+) -> None:
+    await _keycloak_admin_request(
+        "DELETE",
+        f"/users/{quote(user_id, safe='')}/federated-identity/{quote(alias, safe='')}",
+        access_token,
+    )
+
+
+async def add_keycloak_federated_identity(
+    user_id: str, identity: dict[str, Any], access_token: str
+) -> None:
+    await _keycloak_admin_request(
+        "POST",
+        f"/users/{quote(user_id, safe='')}/federated-identity/{quote(str(identity['identityProvider']), safe='')}",
+        access_token,
+        json={key: identity[key] for key in ("identityProvider", "userId", "userName")},
+    )
+
+
+async def delete_keycloak_user(user_id: str, access_token: str) -> None:
+    await _keycloak_admin_request(
+        "DELETE", f"/users/{quote(user_id, safe='')}", access_token
+    )
+
+
 async def get_linked_providers_for_user(
     keycloak_user_id: str, access_token: str
-) -> dict[str, str]:
+) -> list[dict[str, Any]]:
     """
     Retrieve the linked identity providers for a Keycloak user.
 
@@ -170,9 +287,8 @@ async def get_linked_providers_for_user(
         API.
 
     Returns:
-    dict[str, str]
-        A dictionary containing information about the linked identity providers of the
-        Keycloak user.
+    list[dict[str, Any]]
+        The linked identity-provider representations returned by Keycloak.
 
     Raises:
         This function does not handle exceptions, and any HTTP or network-related errors

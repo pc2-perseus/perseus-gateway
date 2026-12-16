@@ -45,9 +45,10 @@ class Settings(BaseSettings):
 
     # Keycloak Configuration
     keycloak_url: str = "http://localhost:8080"
-    keycloak_realm: str = "perseus"
+    keycloak_realm: str = "pc2"
     keycloak_client_id: str = "perseus-gateway"
     keycloak_client_secret: str = "perseus-gateway-secret"
+    keycloak_consolidate_ldap_accounts: bool = False
 
     # Database Configuration
     database_url: str = "sqlite:///./perseus_gateway.db"

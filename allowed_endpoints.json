@@ -27,7 +27,7 @@
       "methods": [
         "GET"
       ],
-      "require_login": true
+      "require_login": false
     },
     {
       "path": "service/Andromeda/config",
@@ -43,6 +43,16 @@
     },
     {
       "path": "service/Andromeda/system-status/entries",
+      "methods": ["GET"],
+      "require_login": false
+    },
+    {
+      "path": "service/Andromeda/project-overview",
+      "methods": ["GET"],
+      "require_login": false
+    },
+    {
+      "path": "service/Andromeda/project-overview/*",
       "methods": ["GET"],
       "require_login": false
     },

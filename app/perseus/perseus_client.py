@@ -9,9 +9,17 @@ logger = logging.getLogger(__name__)
 
 
 class PerseusResponse:
-    def __init__(self, status_code: int, data: Any):
+    def __init__(
+        self,
+        status_code: int,
+        data: Any,
+        content: bytes | None = None,
+        headers: dict[str, str] | None = None,
+    ):
         self.status_code = status_code
         self.data = data
+        self.content = content
+        self.headers = headers or {}
 
 
 async def call_perseus_api(
@@ -123,4 +131,9 @@ async def call_perseus_api(
     except (ValueError, TypeError):
         response_data = perseus_response.text
 
-    return PerseusResponse(status_code=perseus_response.status_code, data=response_data)
+    return PerseusResponse(
+        status_code=perseus_response.status_code,
+        data=response_data,
+        content=perseus_response.content,
+        headers=dict(perseus_response.headers),
+    )

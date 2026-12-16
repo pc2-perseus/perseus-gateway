@@ -36,29 +36,34 @@ async def provision_perseus_user(
         first_name (str): First name of the person.
         last_name (str): Last name of the person.
         email (str): Email address of the person.
-        username (str | None): Optional preferred username of the person.
+        username (str | None): Username from the configured username-safe identity provider.
         idp_name (str | None): Optional name of the identity provider used to authenticate the user.
 
     Returns:
         str: Returns the OID of the newly created or existing person in PERSEUS if successful, otherwise None.
     """
+    is_username_safe_login = (
+        idp_name is not None
+        and idp_name.casefold() == settings.username_safe_idp.casefold()
+    )
+    safe_username = username if is_username_safe_login and username else None
 
     # GET /service/PersonSearch/search?external_id={sub} → person found → update attributes via PersonEdit
     person = await _find_person_by_sub(sub)
     if person:
         logger.debug("Found person with sub in PERSEUS: %s", person["_id"])
         return await _update_attributes_and_get_oid(
-            person, first_name, last_name, email
+            person, first_name, last_name, email, safe_username
         )
 
     # Not found → if it's a user from the username safe idp, GET /service/PersonSearch/search?search={username}
     # → person found → add identity via POST /service/PersonIdentity/link
-    if username and idp_name and idp_name.lower() == settings.username_safe_idp.lower():
+    if safe_username:
         logger.debug(
             "Person with sub not found in PERSEUS, but it is a user from the username safe idp. Searching by username instead: %s",
-            username,
+            safe_username,
         )
-        person = await _find_person_by_username(username)
+        person = await _find_person_by_username(safe_username)
         if person:
             logger.debug("Found person with username in PERSEUS: %s", person["_id"])
             await _add_identity(person["_id"], "keycloak", sub)
@@ -74,7 +79,7 @@ async def provision_perseus_user(
         logger.debug("Found person with email in PERSEUS: %s", person["_id"])
         await _add_identity(person["_id"], "keycloak", sub)
         return await _update_attributes_and_get_oid(
-            person, first_name, last_name, email, username
+            person, first_name, last_name, email, safe_username
         )
 
     # Not found → create a new person via POST /service/PersonCreate/create with identities: [{ external_id: sub, provider: idp_alias }]
@@ -83,7 +88,7 @@ async def provision_perseus_user(
         email,
     )
     person_oid = await _create_person(
-        sub, email, first_name, last_name, username=username
+        sub, email, first_name, last_name, username=safe_username
     )
     if person_oid:
         logger.debug("Created new person in PERSEUS: %s", person_oid)
@@ -138,6 +143,8 @@ async def _update_person_attributes(
     """
     # Copy the current person
     updated_person = current_person.copy()
+    # Omit username unless a username-safe login explicitly supplied one.
+    updated_person.pop("username", None)
 
     updated_person["firstname"] = firstname
     updated_person["lastname"] = lastname

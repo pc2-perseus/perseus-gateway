@@ -1,7 +1,7 @@
 {
-  "id": "perseus",
-  "realm": "perseus",
-  "displayName": "PERSEUS",
+  "id": "pc2",
+  "realm": "pc2",
+  "displayName": "pc2",
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": false,
@@ -34,7 +34,22 @@
       "fullScopeAllowed": true,
       "attributes": {
         "post.logout.redirect.uris": "+"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "ldap-id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "ldap_id",
+            "claim.name": "ldap_id",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "requiredActions": [
@@ -244,6 +259,28 @@
                 ],
                 "user.model.attribute": [
                   "lastName"
+                ]
+              }
+            },
+            {
+              "name": "LDAP ID",
+              "providerId": "user-attribute-ldap-mapper",
+              "subComponents": {},
+              "config": {
+                "ldap.attribute": [
+                  "entryUUID"
+                ],
+                "is.mandatory.in.ldap": [
+                  "true"
+                ],
+                "always.read.value.from.ldap": [
+                  "true"
+                ],
+                "read.only": [
+                  "true"
+                ],
+                "user.model.attribute": [
+                  "ldap_id"
                 ]
               }
             }

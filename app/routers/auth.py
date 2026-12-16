@@ -20,6 +20,8 @@ from starlette.responses import RedirectResponse
 
 from app.auth.keycloak import (
     get_keycloak_admin_access_token,
+    get_keycloak_idp_instances,
+    get_keycloak_user,
     unlink_keycloak_identity,
     get_linked_providers_for_user,
 )
@@ -29,6 +31,7 @@ from app.auth.login_options import (
     LoginOptions,
 )
 from app.auth.provision_perseus_user import provision_perseus_user
+from app.auth.consolidate_keycloak_user import consolidate_if_needed
 from app.auth.session_manager import (
     SESSION_ID_SESSION_KEY,
     clear_request_session,
@@ -113,6 +116,28 @@ def _get_link_provider_from_action(kc_action: str | None) -> str | None:
     return provider or None
 
 
+def _sanitize_keycloak_error_for_log(error: str | None) -> str:
+    safe_errors = {
+        "access_denied",
+        "account_selection_required",
+        "consent_required",
+        "identity_provider_error",
+        "identity_provider_login_failure",
+        "identity_provider_not_found",
+        "interaction_required",
+        "invalid_request",
+        "invalid_scope",
+        "login_required",
+        "server_error",
+        "temporarily_unavailable",
+        "unauthorized_client",
+        "unsupported_response_type",
+    }
+    if error in safe_errors:
+        return error
+    return "redacted" if error else "not provided"
+
+
 def _require_keycloak_user_id_from_session(db: OrmSession, session_id: str) -> str:
     keycloak_user_id = get_keycloak_user_id_from_session(db, session_id)
     if not isinstance(keycloak_user_id, str) or not keycloak_user_id:
@@ -132,10 +157,8 @@ def _keycloak_error_detail(response: httpx.Response) -> Any:
 
 
 async def _unlink_keycloak_federated_identity(
-    user_id: str, provider: str
+    user_id: str, provider: str, access_token: str
 ) -> dict[str, str]:
-    access_token = await get_keycloak_admin_access_token()
-
     unlink_result = await unlink_keycloak_identity(user_id, provider, access_token)
 
     if unlink_result:
@@ -161,14 +184,13 @@ async def login(request: Request, kc_idp_hint: str | None = None) -> RedirectRes
     redirect_uri = request.url_for("auth_callback")
 
     logger.debug(f"Login with IDP hint: {kc_idp_hint}, redirect URI: {redirect_uri}")
+    request.session["login_idp_hint"] = kc_idp_hint
 
     authorize_params = (
         {"kc_idp_hint": kc_idp_hint}
         if kc_idp_hint and kc_idp_hint != LDAP_LOGIN_IDENTIFIER
         else {}
     )
-
-    request.session["kc_idp_hint"] = kc_idp_hint or ""
 
     return await oauth.keycloak.authorize_redirect(
         request, redirect_uri, **authorize_params
@@ -180,18 +202,34 @@ async def login(request: Request, kc_idp_hint: str | None = None) -> RedirectRes
 async def callback(
     request: Request, db: OrmSession = Depends(get_db)
 ) -> RedirectResponse:
-    kc_idp_hint = request.session.pop("kc_idp_hint", None) or None
-    link_provider = request.query_params.get("kc_action")
+    link_provider = _get_link_provider_from_action(
+        request.query_params.get("kc_action")
+    )
     link_status = request.query_params.get("kc_action_status")
 
-    if link_provider and link_status == "cancelled":
+    if link_provider:
         _get_authenticated_session_user(request, db)
-        return RedirectResponse(url=_profile_redirect_url(link_error="cancelled"))
+        if link_status != "success":
+            state = request.query_params.get("state")
+            if state:
+                await oauth.keycloak.framework.clear_state_data(request.session, state)
+
+            if link_status == "cancelled":
+                return RedirectResponse(
+                    url=_profile_redirect_url(link_error="cancelled")
+                )
+
+            keycloak_error = _sanitize_keycloak_error_for_log(
+                request.query_params.get("error")
+            )
+            logger.warning(
+                "Keycloak identity link failed for provider '%s' (error: %s)",
+                link_provider,
+                keycloak_error,
+            )
+            return RedirectResponse(url=_profile_redirect_url(link_error="failed"))
 
     try:
-        if link_provider:
-            _get_authenticated_session_user(request, db)
-
         # Steps 1-4 all happen in this single line:
         # - extracts the code from the query parameter
         # - validates the state against the session
@@ -216,19 +254,46 @@ async def callback(
 
         # User provisioning
         try:
+            ldap_id = userinfo.get("ldap_id")
+            is_username_safe_login = (
+                isinstance(ldap_id, str)
+                and bool(ldap_id.strip())
+                and LDAP_LOGIN_IDENTIFIER.casefold()
+                == settings.username_safe_idp.casefold()
+            )
+            preferred_username = userinfo.get("preferred_username")
             person_oid = await provision_perseus_user(
                 sub=userinfo.get("sub"),
                 first_name=userinfo.get("given_name"),
                 last_name=userinfo.get("family_name"),
                 email=userinfo.get("email"),
-                username=userinfo.get("preferred_username") or None,
-                idp_name=kc_idp_hint,
+                username=(
+                    preferred_username
+                    if is_username_safe_login
+                    and isinstance(preferred_username, str)
+                    and preferred_username
+                    else None
+                ),
+                idp_name=LDAP_LOGIN_IDENTIFIER if is_username_safe_login else None,
             )
         except (ConnectError, TimeoutException) as e:
             logger.error(f"PERSEUS unreachable during user provisioning: {e}")
             raise HTTPException(status_code=503, detail="PERSEUS unavailable")
 
         if person_oid is not None:
+            if settings.keycloak_consolidate_ldap_accounts:
+                original_hint = request.session.pop("login_idp_hint", None)
+                if await consolidate_if_needed(userinfo.get("sub"), person_oid):
+                    old_session_id = get_sesssion_id_from_cookie(request)
+                    if old_session_id:
+                        invalidate_session(db, old_session_id)
+                    clear_request_session(request)
+                    login_url = request.url_for("login")
+                    if original_hint and original_hint != LDAP_LOGIN_IDENTIFIER:
+                        login_url = (
+                            f"{login_url}?{urlencode({'kc_idp_hint': original_hint})}"
+                        )
+                    return RedirectResponse(url=str(login_url))
             db_session = create_session(
                 db,
                 person_oid,
@@ -354,6 +419,20 @@ async def link(
 ) -> RedirectResponse:
     _get_authenticated_session_user(request, db)
 
+    if kc_idp_hint == LDAP_LOGIN_IDENTIFIER:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="LDAP login cannot be linked.",
+        )
+
+    access_token = await get_keycloak_admin_access_token()
+    providers = await get_keycloak_idp_instances(access_token)
+    if not any(provider.get("alias") == kc_idp_hint for provider in providers):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Identity provider not found.",
+        )
+
     redirect_uri = (
         settings.andromeda_url + settings.fastapi_root_path + "/auth/callback"
     )
@@ -386,10 +465,40 @@ async def unlink(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Missing identity provider.",
         )
+    if provider == LDAP_LOGIN_IDENTIFIER:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The LDAP login cannot be unlinked.",
+        )
+
     keycloak_user_id = _require_keycloak_user_id_from_session(
         db, current_user["session_id"]
     )
-    return await _unlink_keycloak_federated_identity(keycloak_user_id, provider)
+    access_token = await get_keycloak_admin_access_token()
+    keycloak_user = await get_keycloak_user(keycloak_user_id, access_token)
+    linked_providers = await get_linked_providers_for_user(
+        keycloak_user_id, access_token
+    )
+
+    provider_is_linked = any(
+        identity.get("identityProvider") == provider for identity in linked_providers
+    )
+    another_provider_is_linked = any(
+        identity.get("identityProvider") != provider for identity in linked_providers
+    )
+    if (
+        provider_is_linked
+        and not keycloak_user.get("federationLink")
+        and not another_provider_is_linked
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot unlink the last login method.",
+        )
+
+    return await _unlink_keycloak_federated_identity(
+        keycloak_user_id, provider, access_token
+    )
 
 
 @router.get("/linked-providers")
@@ -402,7 +511,14 @@ async def linked_providers(request: Request, db: OrmSession = Depends(get_db)):
     )
     access_token = await get_keycloak_admin_access_token()
 
-    return await get_linked_providers_for_user(keycloak_user_id, access_token)
+    keycloak_user = await get_keycloak_user(keycloak_user_id, access_token)
+    linked_providers = await get_linked_providers_for_user(
+        keycloak_user_id, access_token
+    )
+    if keycloak_user.get("federationLink"):
+        linked_providers.append({"identityProvider": LDAP_LOGIN_IDENTIFIER})
+
+    return linked_providers
 
 
 @router.get("/login-options", response_model=LoginOptions)

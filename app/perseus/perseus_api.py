@@ -29,6 +29,36 @@ async def get_person_by_sub(sub: str) -> Optional[dict]:
     return data["persons"][0]
 
 
+async def get_person_by_oid(person_oid: str) -> Optional[dict]:
+    response = await perseus_client.call_perseus_api(
+        path=f"service/PersonSearch/{person_oid}", method="GET"
+    )
+    if response.status_code != 200 or not isinstance(response.data, dict):
+        logger.warning("PERSEUS Person Search failed for OID '%s'", person_oid)
+        return None
+    person = response.data.get("person")
+    return person if isinstance(person, dict) else None
+
+
+async def replace_person_identity(
+    person_oid: str, old_external_id: str, new_external_id: str
+) -> bool:
+    response = await perseus_client.call_perseus_api(
+        path="service/PersonIdentity/replace",
+        method="POST",
+        data={
+            "person_id": person_oid,
+            "provider": "keycloak",
+            "old_external_id": old_external_id,
+            "new_external_id": new_external_id,
+        },
+    )
+    if response.status_code != 200:
+        logger.error("PERSEUS identity replacement failed for person '%s'", person_oid)
+        return False
+    return True
+
+
 async def _search_person_by_field(field: str, value: str) -> Optional[dict]:
     search_resp = await perseus_client.call_perseus_api(
         path="service/PersonSearch/search",

@@ -1,8 +1,39 @@
 import logging
+from base64 import b64decode, b64encode
 
 from fastapi import Request
+from fastapi.responses import Response
+from fastapi_cache.coder import Coder, JsonCoder
 
 from app.core.utils import get_username_or_ip
+
+
+class ProxyResponseCoder(Coder):
+    """Cache raw HTTP responses without decoding binary bodies as text."""
+
+    @classmethod
+    def encode(cls, value):
+        if isinstance(value, Response):
+            return JsonCoder.encode(
+                {
+                    "response": True,
+                    "body": b64encode(value.body).decode("ascii"),
+                    "status": value.status_code,
+                    "headers": dict(value.headers),
+                }
+            )
+        return JsonCoder.encode({"response": False, "data": value})
+
+    @classmethod
+    def decode(cls, value):
+        payload = JsonCoder.decode(value)
+        if payload["response"]:
+            return Response(
+                content=b64decode(payload["body"]),
+                status_code=payload["status"],
+                headers=payload["headers"],
+            )
+        return payload["data"]
 
 
 def request_user_key_builder(

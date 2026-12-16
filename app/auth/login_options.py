@@ -48,7 +48,6 @@ def get_login_options_from_file() -> LoginOptions:
 
 async def get_login_options_from_keycloak() -> LoginOptions:
     access_token = await get_keycloak_admin_access_token()
-
     providers = await get_keycloak_idp_instances(access_token)
     login_options = [
         {

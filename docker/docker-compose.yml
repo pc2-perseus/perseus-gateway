@@ -82,7 +82,7 @@ services:
       start_period: 10s
 
   # ---- Keycloak --------------------------------------------
-  # Configured with the PERSEUS realm via realm-import on first start.
+  # Configured with the pc2 realm via realm-import on first start.
   # Data is stored in a dev-file H2 database and is NOT persistent:
   # removing the container resets all data. The realm is re-imported
   # automatically from realm-export.json on every fresh container start.
